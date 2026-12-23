@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+local_activity.py
+*.sqlite
+*.db
+*.jsonl
+*.log
+snapshot*.json
+*-preview.png
+.env*
