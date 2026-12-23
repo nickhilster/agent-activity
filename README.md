@@ -21,7 +21,7 @@ Requires Python 3.10+ with Tkinter and SQLite (standard Python modules). No pip 
 | Hermes | Local session index and matching unexpired turn lease |
 | Other tools | Recognized process names and parent relationships in Technical only |
 
-The adapters are best-effort and depend on local provider storage schemas. Missing or stale data is reported as unavailable or unconfirmed. A process that is alive, a recent session, or a connected gateway is not evidence of a running turn. Completed sessions may appear briefly; no session data from other computers is collected.
+The adapters are best-effort and depend on local provider storage schemas. Missing or stale data is reported as unavailable or unconfirmed. A process that is alive, a recent session, or a connected gateway is not evidence of a running turn. The Last seen strip shows the latest readable indexed log update or Hermes session/lease timestamp, including activity older than the one-hour display window. It distinguishes missing session stores from no readable activity. Completed sessions may appear briefly; no session data from other computers is collected.
 
 The collector uses only local title/model metadata, lifecycle discriminators, and bounded session tails. It does not display command arguments, prompts, message bodies, secrets, or raw transcripts. Technical collection uses process metadata only (Linux current UID, Windows current interactive session). No session history is uploaded or persisted by the panel. The optional `--snapshot` output contains local session titles and process metadata; treat it as private.
 
@@ -34,6 +34,7 @@ The UI is separate from the collectors. `session_activity.collect_sessions(servi
 ```sh
 python agent_activity.py --self-test
 python session_activity.py
+python test_last_seen.py
 python test_refresh.py
 python agent_activity.py --smoke-gui
 ```

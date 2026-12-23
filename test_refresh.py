@@ -40,6 +40,9 @@ try:
     app.set_size("S")
     assert font.Font(font=body.cget("font")).actual("size")<after
     app.set_size("M")
+    app.paint(dict(data,coverage=["Codex: 1h 30m ago","Muse: no session index"]))
+    assert "1h 30m ago" in app.provider_status.cget("text")
+    assert "no session index" in app.provider_status.cget("text")
     # Technical rows should also be kept alive and preserve selection.
     app.fill(app.services,[("u",("Luna","task","Running",1,"1m","1 MB","1s"),"active")])
     app.services.selection_set("u")

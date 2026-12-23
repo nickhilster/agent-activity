@@ -215,6 +215,8 @@ class App:
         tk.Label(tag,text="AGENT ACTIVITY",bg="#11161c",fg="#70d6c3",font=self.fonts["strong"]).pack(anchor="w")
         self.head=tk.Label(tag,text="What’s being worked on?",bg="#11161c",fg="#ebf4f9",font=self.fonts["hero"]);self.head.pack(anchor="w")
         self.stats=tk.Label(tag,text="Checking session evidence…",bg="#11161c",fg="#a8bccc",font=self.fonts["body"]);self.stats.pack(anchor="w",pady=(5,2))
+        self.provider_status=tk.Label(root,text="Local provider activity: checking…",bg="#11161c",fg="#a8bccc",font=self.fonts["small"],anchor="w",justify="left")
+        self.provider_status.pack(fill="x",padx=20,pady=(0,4))
         self.area=tk.Frame(root,bg="#11161c");self.area.pack(fill="both",expand=True)
         self.simple=tk.Frame(self.area,bg="#11161c")
         self.tech=tk.Frame(self.area,bg="#11161c")
@@ -243,7 +245,7 @@ class App:
                                   ("Agent","Process","OS state","PID","Elapsed","CPU avg","RSS","Attribution"),(106,205,95,90,100,90,95,150),8,expand=True)
         self.footer=tk.Label(root,text="Read-only • Local machine • Process/service alive ≠ agent task running • 3s refresh",bg="#11161c",fg="#91a5b3",font=self.fonts["body"],anchor="w",justify="left")
         self.footer.pack(side="bottom",fill="x",padx=20,pady=(6,12),before=top)
-        root.bind("<Configure>",lambda e:self.footer.configure(wraplength=max(200,e.width-40)) if e.widget==root else None)
+        root.bind("<Configure>",self.resize_status)
         self.set_size("M")
         root.protocol("WM_DELETE_WINDOW",self.close)
         self.refresh()
@@ -251,6 +253,11 @@ class App:
             root.after(550,lambda:self.set_mode("technical"))
             root.after(1000,lambda:self.set_mode("simple"))
             root.after(1600,self.close)
+
+    def resize_status(self,event):
+        if event.widget==self.root:
+            for label in (self.footer,self.provider_status):
+                label.configure(wraplength=max(200,event.width-40))
 
     def apply_fonts(self,size):
         points={"S":(9,11,11,13,18),"M":(11,13,13,16,22),"L":(14,16,16,20,26)}[size]
@@ -382,9 +389,10 @@ class App:
                 if index<len(packed):widget.pack(before=packed[index],**options)
                 else:widget.pack(**options)
             self.card_order=desired
-        self.label_update(self.footer,text="Connected-only services are excluded.  •  Status: "+"  |  ".join(c.replace("lifecycle evidence","lifecycle").replace("turn lease evidence","turn lease").replace("task lifecycle","task events") for c in data.get("coverage",[])))
+        self.label_update(self.footer,text="Showing local work and sessions observed in the past hour. Connected-only services are excluded.")
     def paint(self,data):
         if not data:return
+        self.label_update(self.provider_status,text="Last seen (local)  •  "+"  |  ".join(data.get("coverage",[])))
         if self.mode=="simple":self.paint_simple(data);return
         svc=data["services"];procs=data["processes"];query=self.filter.get().casefold().strip()
         self.stats.configure(text=f'{data["host"]}  •  {sum(s["status"]=="active" for s in svc)} active named services  •  {len(procs)} attributed processes  •  {data["time"][11:19]}')

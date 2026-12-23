@@ -124,6 +124,41 @@ def row(agent,title,status,activity,stamp,evidence,identity=None):
     key=hashlib.sha256(str(identity or (agent,title)).encode()).hexdigest()
     return dict(key=key,agent=agent,title=title,status=status,activity=activity,stamp=stamp,evidence=evidence)
 
+def observed_logs(recs,root,now):
+    """Read recent indexed events and the newest readable older log only.
+    Never use out-of-tree, absent or unreadable paths as evidence.
+    """
+    candidates=[]
+    for record in recs:
+        if not record[0]:continue
+        try:
+            p=pathlib.Path(record[0])
+            if p.is_symlink():continue
+            p=p.resolve()
+            if root.resolve() not in p.parents or p.suffix not in (".jsonl",".ndjson") or not p.is_file():continue
+            candidates.append((p.stat().st_mtime,record))
+        except OSError:continue
+    newest=None;recent=[]
+    for mtime,record in sorted(candidates,key=lambda pair:pair[0],reverse=True):
+        if now-mtime>RECENT_SECONDS and newest is not None:break
+        try:events,stamp=bounded_events(record[0],root)
+        except OSError:continue
+        if not events:continue
+        newest=max(newest or stamp,stamp)
+        if now-stamp<=RECENT_SECONDS:recent.append((record,events,stamp))
+    return recent,newest
+
+def last_seen(provider,stamp,now):
+    if stamp is None:return f"{provider}: no readable activity"
+    if stamp>now+60:return f"{provider}: clock mismatch"
+    age=max(0,int(round(now-stamp)))
+    if age<10:label="just now"
+    elif age<60:label=f"{age}s ago"
+    elif age<3600:label=f"{age//60}m ago"
+    elif age<86400:label=f"{age//3600}h {(age%3600)//60:02d}m ago"
+    else:label=f"{age//86400}d {(age%86400)//3600}h ago"
+    return f"{provider}: {label}"
+
 def collect_codex(now):
     root=HOME/".codex";path=root/"state_5.sqlite"
     if not path.is_file():return [],"Codex: no session index"
@@ -131,17 +166,11 @@ def collect_codex(now):
         query="""select rollout_path,name,title,model,agent_nickname,updated_at from threads
                  where archived=0 order by updated_at desc limit ?"""
         recs=c.execute(query,(MAX_SESSIONS,)).fetchall()
-    rows=[]
-    for p,name,title,model,nick,updated in recs:
-        if not p:continue
-        try:
-            if now-pathlib.Path(p).stat().st_mtime>RECENT_SECONDS:continue
-        except OSError:continue
-        events,mtime=bounded_events(p,root/"sessions")
-        if not events or now-mtime>RECENT_SECONDS:continue
+    rows=[];recent,newest=observed_logs(recs,root/"sessions",now)
+    for (p,name,title,model,nick,updated),events,mtime in recent:
         status,action=codex_state(events,max(0,now-mtime))
         rows.append(row(model_label("Codex",model,nick),safe_title(name,title),status,action,mtime,"Codex turn lifecycle",("codex",p)))
-    return rows,"Codex: lifecycle evidence"
+    return rows,last_seen("Codex",newest,now)
 
 def collect_muse(now):
     root=HOME/".local/share/muse";path=root/"session-index.db"
@@ -150,18 +179,11 @@ def collect_muse(now):
         q="""select session_log_path,session_name,msp_title,effective_long_title,title,model_id,latest_segment_terminated
              from sessions order by updated_at_us desc limit ?"""
         recs=c.execute(q,(MAX_SESSIONS,)).fetchall()
-    rows=[]
-    for p,name,mt,lt,title,model,term in recs:
-        if not p:continue
-        pth=pathlib.Path(p)
-        try:
-            if now-pth.stat().st_mtime>RECENT_SECONDS:continue
-        except OSError:continue
-        ev,stamp=bounded_events(p,root/"sessions")
-        if not ev:continue
+    rows=[];recent,newest=observed_logs(recs,root/"sessions",now)
+    for (p,name,mt,lt,title,model,term),ev,stamp in recent:
         status,action=muse_state(ev,max(0,now-stamp),bool(term))
         rows.append(row(model_label("Muse",model),safe_title(name,mt,lt,title),status,action,stamp,"Muse runtime task lifecycle",("muse",p)))
-    return rows,"Muse: task lifecycle evidence"
+    return rows,last_seen("Muse",newest,now)
 
 def collect_hermes(now):
     path=HOME/".hermes/state.db"
@@ -173,6 +195,8 @@ def collect_hermes(now):
                              where l.expires_at>? and coalesce(s.hidden,0)=0""",(now,)).fetchall()
         recs=c.execute("""select id,title,model,ended_at,last_activity_at from sessions
                            where coalesce(hidden,0)=0 and last_activity_at>? order by last_activity_at desc limit 8""",(now-RECENT_SECONDS,)).fetchall()
+        newest=c.execute("select max(last_activity_at) from sessions where coalesce(hidden,0)=0").fetchone()[0]
+        newest=max([float(stamp) for stamp in [newest,*[a[3] for a in active]] if stamp is not None], default=None)
         unmatched=max(0,c.execute("select count(*) from session_turn_leases where expires_at>?",(now,)).fetchone()[0]-len(active))
     rows=[];seen=set()
     for sid,title,model,acquired,expires in active:
@@ -180,7 +204,7 @@ def collect_hermes(now):
     for sid,title,model,ended,stamp in recs:
         if sid in seen:continue
         rows.append(row(model_label("Hermes",model),safe_title(title),"Ended" if ended else "Recent","Session ended" if ended else "Recent activity; no matching active turn lease",float(stamp or now),"Hermes session metadata",("hermes",sid)))
-    return rows,"Hermes: turn lease evidence"+(f" ({unmatched} unmatched)" if unmatched else "")
+    return rows,last_seen("Hermes",newest,now)+(f" ({unmatched} unmatched leases)" if unmatched else "")
 
 def collect_sessions(services):
     now=time.time();rows=[];coverage=[]
